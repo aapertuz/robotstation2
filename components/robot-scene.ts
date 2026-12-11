@@ -12,6 +12,7 @@ import {
   smoothstep,
 } from "@/lib/explosion-math";
 import type { ExplosionPartSpec, ModelManifest, Vec3, ViewerState } from "@/lib/model-manifest";
+import { shouldAdoptRobotBounds, type ProjectedRobotBounds } from "@/lib/overlay-layout";
 
 type ScenePart = Readonly<{
   spec: ExplosionPartSpec;
@@ -21,7 +22,7 @@ type ScenePart = Readonly<{
 
 type ModelLoad =
   | { kind: "loading" }
-  | { kind: "loaded"; parts: ScenePart[]; baseFoot: ScenePart | undefined }
+  | { kind: "loaded"; root: THREE.Group; parts: ScenePart[]; baseFoot: ScenePart | undefined }
   | { kind: "failed"; error: string };
 
 type PartWorldBox = Readonly<{ name: string; min: Vec3; max: Vec3 }>;
@@ -39,6 +40,7 @@ export type RobotSceneInspection = Readonly<{
   drawCalls: number;
   triangles: number;
   getPartWorldBoxes: () => PartWorldBox[];
+  getProjectedRobotBounds: () => ProjectedRobotBounds | null;
   setCamera: (position: Vec3, target: Vec3) => void;
 }>;
 
@@ -177,6 +179,13 @@ export class RobotSceneController {
   private readonly meshMaterials = new Set<THREE.MeshStandardMaterial>();
   private readonly cameraDirection = new THREE.Vector3();
   private readonly targetShift = new THREE.Vector3();
+  private readonly robotBox = new THREE.Box3();
+  private readonly cameraCorners = Array.from({ length: 8 }, () => new THREE.Vector3());
+  private readonly projectedPoint = new THREE.Vector3();
+  private projectedBounds: ProjectedRobotBounds | null = null;
+  private boxedExplosion = -1;
+  private viewportWidth = 0;
+  private viewportHeight = 0;
   private environment: THREE.WebGLRenderTarget | null = null;
   private model: ModelLoad = { kind: "loading" };
   private disposed = false;
@@ -191,6 +200,7 @@ export class RobotSceneController {
     private readonly container: HTMLElement,
     private readonly manifest: ModelManifest,
     private readonly onState: (state: ViewerState) => void,
+    private readonly onBounds?: (bounds: ProjectedRobotBounds | null) => void,
   ) {
     const { framing } = manifest;
     this.renderer = new THREE.WebGLRenderer({
@@ -268,7 +278,7 @@ export class RobotSceneController {
       });
 
       this.scene.add(root);
-      this.model = { kind: "loaded", parts, baseFoot };
+      this.model = { kind: "loaded", root, parts, baseFoot };
       this.floorGroup.visible = true;
     } catch (error) {
       if (this.disposed) return;
@@ -294,6 +304,8 @@ export class RobotSceneController {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     if (!width || !height) return;
+    this.viewportWidth = width;
+    this.viewportHeight = height;
 
     const aspect = width / height;
     const { fovDeg } = this.manifest.framing;
@@ -310,6 +322,7 @@ export class RobotSceneController {
     this.contextError = "The WebGL context was lost";
     this.controls.enabled = false;
     this.cancelZoom();
+    this.publishBounds(null);
     this.publishState("unavailable");
   };
 
@@ -421,8 +434,64 @@ export class RobotSceneController {
 
     this.controls.update(delta);
     this.renderer.render(this.scene, this.camera);
-    if (this.model.kind === "loaded") this.publishState("ready");
+    if (this.model.kind === "loaded") {
+      this.publishBounds(this.projectRobotBounds(this.model.root));
+      this.publishState("ready");
+    }
   };
+
+  private publishBounds(bounds: ProjectedRobotBounds | null) {
+    if (!shouldAdoptRobotBounds(this.projectedBounds, bounds)) return;
+    this.projectedBounds = bounds;
+    this.onBounds?.(bounds);
+  }
+
+  private projectRobotBounds(root: THREE.Group): ProjectedRobotBounds | null {
+    if (this.boxedExplosion !== this.explode) {
+      this.robotBox.setFromObject(root);
+      this.boxedExplosion = this.explode;
+    }
+    if (this.robotBox.isEmpty()) return null;
+
+    const { min, max } = this.robotBox;
+    this.cameraCorners.forEach((corner, index) => {
+      corner.set(index & 1 ? max.x : min.x, index & 2 ? max.y : min.y, index & 4 ? max.z : min.z)
+        .applyMatrix4(this.camera.matrixWorldInverse);
+    });
+
+    let left = Infinity;
+    let right = -Infinity;
+    let top = Infinity;
+    let bottom = -Infinity;
+    const include = (point: THREE.Vector3) => {
+      const { x, y } = this.projectedPoint.copy(point).applyMatrix4(this.camera.projectionMatrix);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, -y);
+      bottom = Math.max(bottom, -y);
+    };
+
+    // At close zoom, include the intersections where the box crosses the camera's near plane.
+    const near = -this.camera.near;
+    this.cameraCorners.forEach((corner, index) => {
+      if (corner.z > near) return;
+      include(corner);
+      for (const axis of [1, 2, 4]) {
+        const neighbor = this.cameraCorners[index ^ axis];
+        if (neighbor.z <= near) continue;
+        const fraction = (near - corner.z) / (neighbor.z - corner.z);
+        include(this.projectedPoint.copy(corner).lerp(neighbor, fraction));
+      }
+    });
+
+    const toX = (x: number) => (clamp(x, -1, 1) + 1) * this.viewportWidth / 2;
+    const toY = (y: number) => (clamp(y, -1, 1) + 1) * this.viewportHeight / 2;
+    const x = toX(left);
+    const y = toY(top);
+    const width = toX(right) - x;
+    const height = toY(bottom) - y;
+    return width > 0 && height > 0 ? { x, y, width, height } : null;
+  }
 
   inspect(): RobotSceneInspection {
     const readMetrics = () => ({
@@ -447,6 +516,7 @@ export class RobotSceneController {
       get drawCalls() { return readMetrics().drawCalls; },
       get triangles() { return readMetrics().triangles; },
       getPartWorldBoxes: this.getPartWorldBoxes,
+      getProjectedRobotBounds: () => this.projectedBounds,
       setCamera: this.setCamera,
     });
   }
@@ -487,6 +557,7 @@ export class RobotSceneController {
     this.scene.clear();
     this.meshMaterials.clear();
     this.model = { kind: "loading" };
+    this.projectedBounds = null;
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     canvas.remove();

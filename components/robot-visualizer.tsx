@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ModelManifest, ViewerState } from "@/lib/model-manifest";
+import type { ProjectedRobotBounds } from "@/lib/overlay-layout";
+import { RobotQaOverlay } from "./robot-qa-overlay";
 import { RobotSceneController, type RobotSceneInspection } from "./robot-scene";
 
 const loadingState: ViewerState = {
@@ -27,10 +29,12 @@ function ZoomIcon({ plus = false }: { plus?: boolean }) {
 
 export function RobotVisualizer({ manifest }: { manifest: ModelManifest }) {
   const container = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
   const slider = useRef<HTMLInputElement>(null);
   const scene = useRef<RobotSceneController>(null);
   const [viewer, setViewer] = useState<ViewerState>(loadingState);
   const [explodePct, setExplodePct] = useState(0);
+  const [robotBounds, setRobotBounds] = useState<ProjectedRobotBounds | null>(null);
 
   useEffect(() => {
     const host = container.current;
@@ -39,7 +43,7 @@ export function RobotVisualizer({ manifest }: { manifest: ModelManifest }) {
     let active = true;
     let inspection: RobotSceneInspection;
     try {
-      scene.current = new RobotSceneController(host, manifest, setViewer);
+      scene.current = new RobotSceneController(host, manifest, setViewer, setRobotBounds);
       inspection = scene.current.inspect();
     } catch (error) {
       const { framing } = manifest;
@@ -56,6 +60,7 @@ export function RobotVisualizer({ manifest }: { manifest: ModelManifest }) {
         drawCalls: 0,
         triangles: 0,
         getPartWorldBoxes: () => [],
+        getProjectedRobotBounds: () => null,
         setCamera: () => {},
       });
       queueMicrotask(() => {
@@ -110,6 +115,7 @@ export function RobotVisualizer({ manifest }: { manifest: ModelManifest }) {
       </div>
 
       <div
+        ref={controls}
         className="fixed top-5 right-5 z-20 flex items-center gap-1 rounded-lg border border-sky-400/30 bg-[#080e18]/90 p-1.5 shadow-[0_0_20px_#0ea5e91a] backdrop-blur-md"
         role="group"
         aria-label="Robot viewport controls"
@@ -150,6 +156,8 @@ export function RobotVisualizer({ manifest }: { manifest: ModelManifest }) {
           }}
         />
       </div>
+
+      <RobotQaOverlay slug={manifest.slug} stage={container} controls={controls} robotBounds={robotBounds} />
     </main>
   );
 }

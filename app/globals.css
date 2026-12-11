@@ -136,3 +136,114 @@
     animation: none;
   }
 }
+
+.stark-qa-dock,
+.stark-qa-panel {
+  pointer-events: auto;
+  border: 1px solid #38bdf84d;
+  border-radius: 0.625rem;
+  background: #080e18e6;
+  box-shadow: 0 0 20px #0ea5e91a;
+  backdrop-filter: blur(12px);
+}
+
+.stark-qa-dock {
+  position: absolute;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  width: min(34rem, calc(100% - 2rem));
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  transform: translateX(-50%);
+}
+
+.stark-qa-dock input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.375rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.375rem;
+  color: #ebfaff;
+  font-size: 1rem;
+  user-select: text;
+}
+
+.stark-qa-dock input::placeholder {
+  color: #8ba9bb;
+}
+
+.stark-qa-button {
+  flex: none;
+  min-height: 2.375rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.375rem;
+  color: #b5dcf0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stark-qa-submit {
+  min-width: 3rem;
+  background: #38bdf826;
+  color: #e5f7ff;
+}
+
+.stark-qa-button:hover:not(:disabled) {
+  background: #38bdf838;
+  color: #fff;
+}
+
+.stark-qa-button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.stark-qa-dock input:focus-visible,
+.stark-qa-button:focus-visible {
+  outline: 1px solid #7dd3fc;
+  outline-offset: -1px;
+}
+
+.stark-qa-panel {
+  position: absolute;
+  overflow: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  color: #e3f0f7;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.stark-qa-question-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.25rem 0.375rem 0.25rem 0.75rem;
+}
+
+.stark-qa-question p {
+  flex: 1;
+  min-width: 0;
+  padding-block: 0.5rem;
+  font-weight: 600;
+}
+
+.stark-qa-card p {
+  padding: 0.625rem 0.75rem;
+  white-space: pre-wrap;
+}
+
+.stark-qa-card[data-thinking="true"] {
+  color: #a5d9ee;
+}
+
+@media (max-width: 819px) {
+  .stark-qa-panel {
+    line-height: 1.4;
+  }
+}
